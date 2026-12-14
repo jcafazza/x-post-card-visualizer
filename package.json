@@ -15,9 +15,6 @@
     "lint": "cd web && npm run lint",
     "deploy": "cd web && vercel --prod"
   },
-  "engines": {
-    "node": "20.x"
-  },
   "overrides": {
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
