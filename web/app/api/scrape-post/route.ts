@@ -11,6 +11,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { extractMedia, normalizeTwimgMediaUrl } from '@/lib/media-extraction'
 import type { NormalizedMedia } from '@/lib/media-extraction'
+import { proxyImageUrl, proxyImageUrls } from '@/lib/proxy-image-url'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -154,35 +155,6 @@ function normalizeAvatarUrl(url?: string): string | undefined {
   const normalized = baseUrl.replace(/_(normal|bigger|mini)(\.(jpg|png|jpeg|webp))$/i, '_400x400$2')
   
   return normalized
-}
-
-function proxyImageUrl(url?: string, request?: NextRequest): string {
-  if (!url) return ''
-  // If already proxied/relative or absolute, leave as-is.
-  if (url.startsWith('/') || !url.startsWith('http')) return url
-  
-  // Build absolute URL for third-party embeds (npm package)
-  // Use request headers to determine the host, fallback to environment variable
-  let baseUrl = process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : ''
-  
-  if (request) {
-    const host = request.headers.get('host')
-    const proto = request.headers.get('x-forwarded-proto') || 'https'
-    if (host) {
-      baseUrl = `${proto}://${host}`
-    }
-  }
-  
-  // If no baseUrl determined, return relative (web app will work)
-  if (!baseUrl) {
-    return `/api/image?url=${encodeURIComponent(url)}`
-  }
-  
-  return `${baseUrl}/api/image?url=${encodeURIComponent(url)}`
-}
-
-function proxyImageUrls(urls: string[], request?: NextRequest): string[] {
-  return urls.map((u) => proxyImageUrl(u, request)).filter(Boolean)
 }
 
 function extractBestText(data: any): string {
@@ -515,8 +487,20 @@ function corsHeaders(): HeadersInit {
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json()
-    const { url } = body
+    let body: unknown
+    try {
+      body = await request.json()
+    } catch {
+      return NextResponse.json(
+        { error: 'Invalid JSON body' },
+        { status: 400, headers: corsHeaders() }
+      )
+    }
+
+    const url =
+      body && typeof body === 'object' && 'url' in body
+        ? (body as { url?: unknown }).url
+        : undefined
 
     // Validate URL
     if (!url || typeof url !== 'string') {
@@ -535,7 +519,7 @@ export async function POST(request: NextRequest) {
         author: {
           ...sample.author,
           // Keep demo mode consistent with production: proxy remote images so export works reliably.
-          avatar: proxyImageUrl(sample.author.avatar, request),
+          avatar: proxyImageUrl(sample.author.avatar),
         },
       }, { headers: corsHeaders() })
     }
@@ -579,8 +563,8 @@ export async function POST(request: NextRequest) {
 
       if (text || images.length > 0) {
         return NextResponse.json({
-          author: { name, handle, avatar: proxyImageUrl(avatarRaw, request), verified },
-          content: { text, images: proxyImageUrls(images, request) },
+          author: { name, handle, avatar: proxyImageUrl(avatarRaw), verified },
+          content: { text, images: proxyImageUrls(images) },
           timestamp,
         }, { headers: corsHeaders() })
       }
@@ -603,10 +587,10 @@ export async function POST(request: NextRequest) {
           author: {
             name: username,
             handle: `@${username}`,
-            avatar: proxyImageUrl(avatarRaw, request),
+            avatar: proxyImageUrl(avatarRaw),
             verified: false,
           },
-          content: { text, images: proxyImageUrls(images, request) },
+          content: { text, images: proxyImageUrls(images) },
           timestamp: new Date().toISOString(),
         }, { headers: corsHeaders() })
       }
@@ -630,7 +614,7 @@ export async function POST(request: NextRequest) {
             name: oembed.author_name || username,
             // `author_name` can include spaces/emojis; always use the URL username for handle + avatar lookup.
             handle: `@${username}`,
-            avatar: proxyImageUrl(`https://unavatar.io/twitter/${username}`, request),
+            avatar: proxyImageUrl(`https://unavatar.io/twitter/${username}`),
             verified: false,
           },
           content: { text, images: [] },
