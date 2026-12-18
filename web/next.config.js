@@ -2,8 +2,11 @@ const path = require('path')
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  // Use web/ as tracing root so server vendor chunks resolve correctly (repo has root + web package.json).
-  outputFileTracingRoot: path.join(__dirname),
+  // Point at the monorepo root so Next's file tracer includes hoisted
+  // `node_modules/next/dist/compiled/*` (e.g. source-map). Using `web/` alone
+  // can ship a serverless function that crashes at runtime with
+  // "Cannot find module 'next/dist/compiled/source-map'".
+  outputFileTracingRoot: path.join(__dirname, '..'),
   images: {
     remotePatterns: [
       {

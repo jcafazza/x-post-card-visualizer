@@ -9,6 +9,9 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server'
+import { extractMedia, normalizeTwimgMediaUrl } from '@/lib/media-extraction'
+import type { NormalizedMedia } from '@/lib/media-extraction'
+import { proxyImageUrl, proxyImageUrls } from '@/lib/proxy-image-url'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -152,127 +155,6 @@ function normalizeAvatarUrl(url?: string): string | undefined {
   const normalized = baseUrl.replace(/_(normal|bigger|mini)(\.(jpg|png|jpeg|webp))$/i, '_400x400$2')
   
   return normalized
-}
-
-function proxyImageUrl(url?: string): string {
-  if (!url) return ''
-  // If already proxied/relative, leave as-is.
-  if (url.startsWith('/')) return url
-  if (!url.startsWith('http')) return url
-  return `/api/image?url=${encodeURIComponent(url)}`
-}
-
-function proxyImageUrls(urls: string[]): string[] {
-  return urls.map((u) => proxyImageUrl(u)).filter(Boolean)
-}
-
-type NormalizedMedia = { url: string; kind: 'photo' | 'thumb' }
-
-function normalizeTwimgMediaUrl(input?: string): NormalizedMedia | null {
-  if (!input || typeof input !== 'string') return null
-  if (!input.startsWith('http')) return null
-
-  let u: URL
-  try {
-    u = new URL(input)
-  } catch {
-    return null
-  }
-
-  const host = u.hostname.toLowerCase()
-  if (host !== 'pbs.twimg.com' && !host.endsWith('.twimg.com')) return null
-
-  const path = u.pathname
-
-  // Never treat avatars/icons/etc as tweet media.
-  if (path.includes('/profile_images/')) return null
-
-  // Ignore non-tweet media assets that often appear in embeds.
-  if (path.includes('/card_img/')) return null
-  if (path.includes('/semantic_core_img/')) return null
-
-  const isPhoto = path.includes('/media/')
-  const isThumb =
-    path.includes('/ext_tw_video_thumb/') ||
-    path.includes('/amplify_video_thumb/') ||
-    path.includes('/tweet_video_thumb/')
-
-  if (!isPhoto && !isThumb) return null
-
-  const baseUrl = `${u.origin}${u.pathname}`
-  return {
-    url: `${baseUrl}?format=jpg&name=large`,
-    kind: isPhoto ? 'photo' : 'thumb',
-  }
-}
-
-/**
- * Extracts high-quality images from the syndication response.
- */
-function extractMedia(data: any): string[] {
-  const rawCandidates: string[] = []
-  const anyData = data as any
-
-  // 1. Try photos array (standard images)
-  if (data.photos && Array.isArray(data.photos)) {
-    data.photos.forEach((p: any) => {
-      if (p?.url) rawCandidates.push(p.url)
-    })
-  }
-
-  // 2. Try mediaDetails (often contains video thumbnails/gifs or high-res variants)
-  if (data.mediaDetails && Array.isArray(data.mediaDetails)) {
-    data.mediaDetails.forEach((m: any) => {
-      if (m?.media_url_https) rawCandidates.push(m.media_url_https)
-    })
-  }
-
-  // 2b. Extra brute-force paths (payload shape can vary)
-  const altMediaLists: any[] = [
-    anyData?.entities?.media,
-    anyData?.extended_entities?.media,
-    anyData?.media,
-    anyData?.media_details,
-  ].filter(Boolean)
-  for (const list of altMediaLists) {
-    if (!Array.isArray(list)) continue
-    for (const m of list) {
-      const u =
-        m?.media_url_https ||
-        m?.media_url ||
-        m?.url ||
-        m?.mediaUrl ||
-        m?.src
-      if (typeof u === 'string' && u) rawCandidates.push(u)
-    }
-  }
-
-  // 3. Video poster as a fallback (only helps for video/GIF posts)
-  if (data.video?.poster) {
-    rawCandidates.push(data.video.poster)
-  }
-
-  const normalized: NormalizedMedia[] = []
-  for (const c of rawCandidates) {
-    const n = normalizeTwimgMediaUrl(c)
-    if (n) normalized.push(n)
-  }
-
-  // If the tweet has real photos, drop video thumbs (they often cause "extra" broken images).
-  const hasPhotos = normalized.some((m) => m.kind === 'photo')
-  const filtered = hasPhotos ? normalized.filter((m) => m.kind === 'photo') : normalized
-
-  // Deduplicate while preserving order, and cap to a reasonable max.
-  const out: string[] = []
-  const seen = new Set<string>()
-  for (const m of filtered) {
-    if (seen.has(m.url)) continue
-    seen.add(m.url)
-    out.push(m.url)
-    if (out.length >= 4) break
-  }
-
-  return out
 }
 
 function extractBestText(data: any): string {
@@ -605,8 +487,20 @@ function corsHeaders(): HeadersInit {
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json()
-    const { url } = body
+    let body: unknown
+    try {
+      body = await request.json()
+    } catch {
+      return NextResponse.json(
+        { error: 'Invalid JSON body' },
+        { status: 400, headers: corsHeaders() }
+      )
+    }
+
+    const url =
+      body && typeof body === 'object' && 'url' in body
+        ? (body as { url?: unknown }).url
+        : undefined
 
     // Validate URL
     if (!url || typeof url !== 'string') {

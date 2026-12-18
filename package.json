@@ -14,5 +14,11 @@
     "start": "cd web && npm run start",
     "lint": "cd web && npm run lint",
     "deploy": "cd web && vercel --prod"
+  },
+  "overrides": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "@types/react": "^19.0.6",
+    "@types/react-dom": "^19.0.2"
   }
 }

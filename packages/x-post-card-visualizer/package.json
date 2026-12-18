@@ -1,14 +1,14 @@
 {
   "name": "x-post-card-visualizer",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Embed beautifully styled X (Twitter) post cards in your React app",
   "author": "John Cafazza",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/johncafazza/x-post-card-visualizer.git"
+    "url": "git+https://github.com/jcafazza/x-post-card-visualizer.git"
   },
-  "homepage": "https://github.com/johncafazza/x-post-card-visualizer#readme",
+  "homepage": "https://github.com/jcafazza/x-post-card-visualizer#readme",
   "keywords": [
     "react",
     "twitter",
@@ -49,10 +49,10 @@
     "react-dom": ">=18.0.0"
   },
   "devDependencies": {
-    "@types/react": "^18.2.0",
-    "@types/react-dom": "^18.2.0",
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0",
+    "@types/react": "^19.0.6",
+    "@types/react-dom": "^19.0.2",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
     "tsup": "^8.0.0",
     "typescript": "^5.3.0"
   }
